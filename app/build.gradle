@@ -9,9 +9,10 @@ android {
         applicationId 'com.livia.app'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '3.0'
+        versionCode 4
+        versionName '4.0'
         ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
     }
 
     // Assinatura fixa: assim as próximas versões instalam por cima, sem desinstalar.
@@ -36,6 +37,9 @@ android {
     }
 
     androidResources { noCompress 'gguf' }
+
+    // Deixa as bibliotecas do motor como arquivos soltos, para o app escolher a certa.
+    packaging { jniLibs { useLegacyPackaging true } }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

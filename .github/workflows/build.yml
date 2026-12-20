@@ -39,6 +39,11 @@ jobs:
       - name: Compilar
         run: gradle assembleRelease --no-daemon --stacktrace
 
+      - name: Conferir bibliotecas dentro do APK
+        run: |
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep '\.so'
+          unzip -l app/build/outputs/apk/release/app-release.apk | grep -q 'libggml-cpu-android_armv8.0_1.so'
+
       - run: cp app/build/outputs/apk/release/app-release.apk Livia.apk
 
       - name: Publicar o APK

@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        installCrashLogger();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         getWindow().setStatusBarColor(BG);
         buildUi();
@@ -77,7 +78,7 @@ public class MainActivity extends Activity {
                 Brain.ensureModel(getApplicationContext(), this::setStatus);
                 ready = true;
                 setStatus(ONLINE);
-                ui.post(this::renderHistory);
+                ui.post(() -> { renderHistory(); showLastCrash(); });
             } catch (Throwable e) {
                 setStatus("Erro: " + e.getMessage());
             }
@@ -97,6 +98,32 @@ public class MainActivity extends Activity {
         super.onPause();
         Brain.appVisible = false;
         ui.removeCallbacks(heartbeat); // tela apagada ou app fechado: ela descansa
+    }
+
+    /** Guarda o erro se o app fechar, para mostrar na próxima vez que abrir. */
+    private void installCrashLogger() {
+        Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        java.io.File crash = new java.io.File(getFilesDir(), "erro.txt");
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try (java.io.PrintWriter w = new java.io.PrintWriter(crash)) { e.printStackTrace(w); } catch (Exception ignored) {}
+            if (old != null) old.uncaughtException(t, e);
+        });
+    }
+
+    private void showLastCrash() {
+        java.io.File crash = new java.io.File(getFilesDir(), "erro.txt");
+        java.io.File flag = new java.io.File(getFilesDir(), "gerando.flag");
+        String msg = null;
+        try {
+            if (crash.exists()) {
+                String txt = new String(java.nio.file.Files.readAllBytes(crash.toPath()), StandardCharsets.UTF_8);
+                msg = "⚠️ O app fechou da última vez. Erro:\n" + (txt.length() > 600 ? txt.substring(0, 600) : txt);
+            } else if (flag.exists()) {
+                msg = "⚠️ O app fechou da última vez enquanto a Lívia escrevia (erro no motor da IA).";
+            }
+        } catch (Exception ignored) {}
+        crash.delete(); flag.delete();
+        if (msg != null) addBubble(msg, false);
     }
 
     private void scheduleIdle() {

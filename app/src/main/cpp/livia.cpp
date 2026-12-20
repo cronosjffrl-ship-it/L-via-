@@ -34,8 +34,12 @@ static void emit(JNIEnv *env, jobject cb, jmethodID mid, const std::string &text
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_livia_app_Llama_load(JNIEnv *env, jclass, jstring path, jint threads) {
+Java_com_livia_app_Llama_load(JNIEnv *env, jclass, jstring path, jint threads, jstring libDir) {
     if (g_ctx) return JNI_TRUE;
+    const char *dir = env->GetStringUTFChars(libDir, nullptr);
+    ggml_backend_load_all_from_path(dir);  // escolhe a versão do motor certa para este processador
+    env->ReleaseStringUTFChars(libDir, dir);
+    if (ggml_backend_dev_count() == 0) { LOG("nenhum motor compatível"); return JNI_FALSE; }
     llama_backend_init();
     const char *p = env->GetStringUTFChars(path, nullptr);
     llama_model_params mp = llama_model_default_params();

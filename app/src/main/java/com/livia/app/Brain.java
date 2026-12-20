@@ -83,7 +83,7 @@ public final class Brain {
             }
             st.on("Acordando a Lívia...");
             int threads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 2));
-            if (!Llama.load(model.getAbsolutePath(), threads)) throw new Exception("não consegui carregar o modelo");
+            if (!Llama.load(model.getAbsolutePath(), threads, c.getApplicationInfo().nativeLibraryDir)) throw new Exception("não consegui carregar o modelo");
             loaded = true;
         }
     }
@@ -172,7 +172,10 @@ public final class Brain {
             if (innerNote != null) sb.append("<|im_start|>system\n").append(innerNote).append("<|im_end|>\n");
             sb.append("<|im_start|>assistant\n");
             if (assistantPrefix != null) sb.append(assistantPrefix);
+            File flag = new File(c.getFilesDir(), "gerando.flag");
+            try { flag.createNewFile(); } catch (Exception ignored) {}
             r = Llama.generate(sb.toString().getBytes(StandardCharsets.UTF_8), maxTokens, wrap);
+            flag.delete();
             start += 2; // conversa longa demais: esquece as mensagens mais antigas
         } while (r == -3 && start < h.size());
         if (out.length() == 0 && r < 0) return null;
