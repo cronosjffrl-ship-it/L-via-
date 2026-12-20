@@ -1,0 +1,22 @@
+name: Verificar APK publicado
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/check.yml']
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar e verificar o APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R "$GITHUB_REPOSITORY" -p Livia.apk
+          ls -l Livia.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          echo "== zip ==";       unzip -tq Livia.apk || true
+          echo "== zipalign =="; $BT/zipalign -c -P 16 -v 4 Livia.apk | tail -15 || true
+          echo "== apksigner =="; $BT/apksigner verify -v Livia.apk || true
+          echo "== aapt2 ==";    $BT/aapt2 dump badging Livia.apk | head -20 || true

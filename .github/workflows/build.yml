@@ -3,6 +3,7 @@ name: Gerar APK da Lívia
 on:
   push:
     branches: [main]
+    paths-ignore: ['.github/workflows/check.yml']
   workflow_dispatch:
 
 permissions:
