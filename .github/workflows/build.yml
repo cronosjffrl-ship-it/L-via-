@@ -1,0 +1,49 @@
+name: Gerar APK da Lívia
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar NDK e CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Baixar o motor da IA (llama.cpp)
+        run: git clone --depth 1 --branch b5999 https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp
+
+      - name: Baixar o modelo (Qwen2.5 1.5B)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L --fail -o app/src/main/assets/model.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+          ls -lh app/src/main/assets
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compilar
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - run: cp app/build/outputs/apk/release/app-release.apk Livia.apk
+
+      - name: Publicar o APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Lívia ${{ github.run_number }}
+          files: Livia.apk

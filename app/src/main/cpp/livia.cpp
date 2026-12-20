@@ -1,0 +1,105 @@
+// Ponte entre o app (Java) e o llama.cpp, que roda o modelo de IA no celular.
+#include <jni.h>
+#include <android/log.h>
+#include <string>
+#include <vector>
+#include "llama.h"
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "Livia", __VA_ARGS__)
+
+static llama_model *g_model = nullptr;
+static llama_context *g_ctx = nullptr;
+static volatile bool g_stop = false;
+static const int N_CTX = 2048;
+
+// Tamanho do maior pedaço do texto que já forma caracteres UTF-8 completos.
+static size_t utf8_prefix(const std::string &s) {
+    size_t i = 0, n = s.size();
+    while (i < n) {
+        unsigned char c = (unsigned char) s[i];
+        size_t len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
+        if (i + len > n) break;
+        i += len;
+    }
+    return i;
+}
+
+static void emit(JNIEnv *env, jobject cb, jmethodID mid, const std::string &text) {
+    if (text.empty()) return;
+    jbyteArray arr = env->NewByteArray((jsize) text.size());
+    env->SetByteArrayRegion(arr, 0, (jsize) text.size(), (const jbyte *) text.data());
+    env->CallVoidMethod(cb, mid, arr);
+    env->DeleteLocalRef(arr);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_livia_app_Llama_load(JNIEnv *env, jclass, jstring path, jint threads) {
+    if (g_ctx) return JNI_TRUE;
+    llama_backend_init();
+    const char *p = env->GetStringUTFChars(path, nullptr);
+    llama_model_params mp = llama_model_default_params();
+    g_model = llama_model_load_from_file(p, mp);
+    env->ReleaseStringUTFChars(path, p);
+    if (!g_model) { LOG("falha ao carregar o modelo"); return JNI_FALSE; }
+
+    llama_context_params cp = llama_context_default_params();
+    cp.n_ctx = N_CTX;
+    cp.n_batch = 512;
+    cp.n_threads = threads;
+    cp.n_threads_batch = threads;
+    g_ctx = llama_init_from_model(g_model, cp);
+    return g_ctx ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_livia_app_Llama_stop(JNIEnv *, jclass) { g_stop = true; }
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_livia_app_Llama_generate(JNIEnv *env, jclass, jbyteArray promptBytes, jint maxTokens, jobject cb) {
+    if (!g_ctx) return -1;
+    g_stop = false;
+
+    jclass cls = env->GetObjectClass(cb);
+    jmethodID mid = env->GetMethodID(cls, "onText", "([B)V");
+
+    jsize plen = env->GetArrayLength(promptBytes);
+    std::string prompt((size_t) plen, '\0');
+    env->GetByteArrayRegion(promptBytes, 0, plen, (jbyte *) &prompt[0]);
+
+    const llama_vocab *vocab = llama_model_get_vocab(g_model);
+    std::vector<llama_token> tokens(prompt.size() + 16);
+    int n = llama_tokenize(vocab, prompt.c_str(), (int32_t) prompt.size(),
+                           tokens.data(), (int32_t) tokens.size(), false, true);
+    if (n < 0) return -2;
+    tokens.resize(n);
+    if (n > N_CTX - maxTokens) return -3;  // conversa longa demais
+
+    llama_memory_clear(llama_get_memory(g_ctx), true);
+
+    for (int i = 0; i < n; i += 512) {
+        int len = std::min(512, n - i);
+        if (llama_decode(g_ctx, llama_batch_get_one(tokens.data() + i, len)) != 0) return -4;
+    }
+
+    llama_sampler *smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(smpl, llama_sampler_init_top_p(0.9f, 1));
+    llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.7f));
+    llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+
+    std::string pending;
+    int produced = 0;
+    char buf[256];
+    while (produced < maxTokens && !g_stop) {
+        llama_token id = llama_sampler_sample(smpl, g_ctx, -1);
+        if (llama_vocab_is_eog(vocab, id)) break;
+        int len = llama_token_to_piece(vocab, id, buf, sizeof(buf), 0, false);
+        if (len > 0) pending.append(buf, (size_t) len);
+        size_t ok = utf8_prefix(pending);
+        if (ok > 0) { emit(env, cb, mid, pending.substr(0, ok)); pending.erase(0, ok); }
+        produced++;
+        if (llama_decode(g_ctx, llama_batch_get_one(&id, 1)) != 0) break;
+    }
+    llama_sampler_free(smpl);
+    return produced;
+}
