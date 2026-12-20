@@ -10,7 +10,8 @@
 static llama_model *g_model = nullptr;
 static llama_context *g_ctx = nullptr;
 static volatile bool g_stop = false;
-static const int N_CTX = 2048;
+static const int N_CTX = 4096;
+static std::vector<llama_token> g_cached; // o que já está "lido" na memória do modelo
 
 // Tamanho do maior pedaço do texto que já forma caracteres UTF-8 completos.
 static size_t utf8_prefix(const std::string &s) {
@@ -74,14 +75,24 @@ Java_com_livia_app_Llama_generate(JNIEnv *env, jclass, jbyteArray promptBytes, j
     tokens.resize(n);
     if (n > N_CTX - maxTokens) return -3;  // conversa longa demais
 
-    llama_memory_clear(llama_get_memory(g_ctx), true);
+    // Reaproveita o começo do texto que ela já leu: só processa a parte nova.
+    llama_memory_t mem = llama_get_memory(g_ctx);
+    int keep = 0;
+    while (keep < n && keep < (int) g_cached.size() && g_cached[keep] == tokens[keep]) keep++;
+    if (keep >= n) keep = n - 1;
+    if (!llama_memory_seq_rm(mem, 0, keep, -1)) { llama_memory_clear(mem, true); keep = 0; }
+    g_cached.assign(tokens.begin(), tokens.begin() + keep);
 
-    for (int i = 0; i < n; i += 512) {
+    for (int i = keep; i < n; i += 512) {
         int len = std::min(512, n - i);
-        if (llama_decode(g_ctx, llama_batch_get_one(tokens.data() + i, len)) != 0) return -4;
+        if (llama_decode(g_ctx, llama_batch_get_one(tokens.data() + i, len)) != 0) {
+            llama_memory_clear(mem, true); g_cached.clear(); return -4;
+        }
+        g_cached.insert(g_cached.end(), tokens.begin() + i, tokens.begin() + i + len);
     }
 
     llama_sampler *smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(smpl, llama_sampler_init_penalties(64, 1.15f, 0.0f, 0.0f));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_p(0.9f, 1));
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.7f));
@@ -99,6 +110,7 @@ Java_com_livia_app_Llama_generate(JNIEnv *env, jclass, jbyteArray promptBytes, j
         if (ok > 0) { emit(env, cb, mid, pending.substr(0, ok)); pending.erase(0, ok); }
         produced++;
         if (llama_decode(g_ctx, llama_batch_get_one(&id, 1)) != 0) break;
+        g_cached.push_back(id);
     }
     llama_sampler_free(smpl);
     return produced;

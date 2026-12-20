@@ -30,8 +30,8 @@ public class MainActivity extends Activity {
     private static final int AI_BUBBLE = Color.parseColor("#26263A");
     private static final String ONLINE = "Online no seu celular • sem internet";
 
-    // Quanto tempo de silêncio até ela pensar em falar algo (vai aumentando se ninguém responde)
-    private static final long[] IDLE_DELAYS = {90_000, 4 * 60_000, 10 * 60_000, 30 * 60_000};
+    // A cada quanto tempo ela tem um pensamento (o "batimento" dela)
+    private static final long THINK_EVERY = 60_000;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -41,18 +41,25 @@ public class MainActivity extends Activity {
     private EditText input;
     private Button send;
     private TextView status;
+    private TextView thoughtsView;
+    private boolean showThoughts = false;
     private volatile boolean ready = false;
     private boolean busy = false;
-    private int idleStep = 0;
+    private boolean thinking = false;
 
-    private final Runnable idleThought = new Runnable() {
+    private final Runnable heartbeat = new Runnable() {
         @Override public void run() {
-            if (!ready || busy) { scheduleIdle(); return; }
-            worker.execute(() -> {
-                String msg = Brain.think(getApplicationContext());
-                if (msg != null) ui.post(() -> addBubble(msg, false));
-            });
-            idleStep = Math.min(idleStep + 1, IDLE_DELAYS.length - 1);
+            if (ready && !busy && !thinking) {
+                thinking = true;
+                worker.execute(() -> {
+                    Brain.Thought t = Brain.think(getApplicationContext());
+                    ui.post(() -> {
+                        thinking = false;
+                        if (t != null && t.speech != null) addBubble(t.speech, false);
+                        updateThoughts();
+                    });
+                });
+            }
             scheduleIdle();
         }
     };
@@ -81,8 +88,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Brain.appVisible = true;
-        if (ready) renderHistory(); // mostra o que ela mandou enquanto o app estava fechado
-        idleStep = 0;
+        if (ready) { renderHistory(); updateThoughts(); } // mostra o que aconteceu com o app fechado
         scheduleIdle();
     }
 
@@ -90,12 +96,20 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         Brain.appVisible = false;
-        ui.removeCallbacks(idleThought);
+        ui.removeCallbacks(heartbeat); // tela apagada ou app fechado: ela descansa
     }
 
     private void scheduleIdle() {
-        ui.removeCallbacks(idleThought);
-        ui.postDelayed(idleThought, IDLE_DELAYS[idleStep]);
+        ui.removeCallbacks(heartbeat);
+        ui.postDelayed(heartbeat, THINK_EVERY);
+    }
+
+    private void updateThoughts() {
+        if (!showThoughts) return;
+        List<Brain.Msg> t = Brain.thoughtsSnapshot(getApplicationContext());
+        StringBuilder sb = new StringBuilder();
+        for (int i = Math.max(0, t.size() - 4); i < t.size(); i++) sb.append("💭 ").append(t.get(i).text).append("\n");
+        thoughtsView.setText(sb.length() == 0 ? "💭 (ela ainda não pensou nada)" : sb.toString().trim());
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -106,19 +120,44 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(BG);
         root.setFitsSystemWindows(true);
 
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(16), dp(14), dp(8), 0);
         TextView title = new TextView(this);
         title.setText("Lívia");
         title.setTextColor(Color.WHITE);
         title.setTextSize(22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(dp(16), dp(14), dp(16), 0);
-        root.addView(title);
+        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView peek = new TextView(this);
+        peek.setText("💭");
+        peek.setTextSize(22);
+        peek.setPadding(dp(12), dp(4), dp(12), dp(4));
+        top.addView(peek);
+        root.addView(top);
 
         status = new TextView(this);
         status.setTextColor(Color.parseColor("#9A9AB0"));
         status.setTextSize(13);
         status.setPadding(dp(16), dp(2), dp(16), dp(10));
         root.addView(status);
+
+        thoughtsView = new TextView(this);
+        thoughtsView.setTextColor(Color.parseColor("#B8B0E8"));
+        thoughtsView.setTextSize(13);
+        thoughtsView.setTypeface(Typeface.defaultFromStyle(Typeface.ITALIC));
+        thoughtsView.setBackground(round(Color.parseColor("#1C1A2E"), 12));
+        thoughtsView.setPadding(dp(12), dp(8), dp(12), dp(8));
+        thoughtsView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.leftMargin = dp(10); tp.rightMargin = dp(10); tp.bottomMargin = dp(6);
+        root.addView(thoughtsView, tp);
+        peek.setOnClickListener(v -> {
+            showThoughts = !showThoughts;
+            thoughtsView.setVisibility(showThoughts ? View.VISIBLE : View.GONE);
+            updateThoughts();
+        });
 
         scroll = new ScrollView(this);
         messages = new LinearLayout(this);
@@ -199,8 +238,7 @@ public class MainActivity extends Activity {
         busy = true;
         send.setText("Parar");
         setStatus("Lívia está escrevendo...");
-        idleStep = 0;
-        ui.removeCallbacks(idleThought);
+        ui.removeCallbacks(heartbeat);
 
         worker.execute(() -> {
             StringBuilder live = new StringBuilder();

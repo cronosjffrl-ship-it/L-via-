@@ -36,8 +36,8 @@ public class ThinkJob extends JobService {
             try {
                 Context c = getApplicationContext();
                 Brain.ensureModel(c, s -> {});
-                String msg = Brain.think(c);
-                if (msg != null && !Brain.appVisible) notify(c, msg);
+                Brain.Thought t = Brain.think(c);
+                if (t != null && t.speech != null && !Brain.appVisible) notify(c, t.speech);
             } catch (Throwable ignored) {}
             jobFinished(params, false);
         }).start();

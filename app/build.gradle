@@ -9,15 +9,25 @@ android {
         applicationId 'com.livia.app'
         minSdk 26
         targetSdk 34
-        versionCode 2
-        versionName '2.0'
+        versionCode 3
+        versionName '3.0'
         ndk { abiFilters 'arm64-v8a' }
+    }
+
+    // Assinatura fixa: assim as próximas versões instalam por cima, sem desinstalar.
+    signingConfigs {
+        livia {
+            storeFile file('livia.jks')
+            storePassword 'livia-app'
+            keyAlias 'livia'
+            keyPassword 'livia-app'
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.livia
         }
     }
 
