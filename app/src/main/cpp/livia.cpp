@@ -36,8 +36,14 @@ static void emit(JNIEnv *env, jobject cb, jmethodID mid, const std::string &text
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_livia_app_Llama_load(JNIEnv *env, jclass, jstring path, jint threads, jstring libDir) {
     if (g_ctx) return JNI_TRUE;
+    // Tenta as versões do motor da mais nova para a mais antiga; o próprio ggml recusa
+    // as que o processador não suporta. libDir aponta para "base.apk!/lib/arm64-v8a/".
     const char *dir = env->GetStringUTFChars(libDir, nullptr);
-    ggml_backend_load_all_from_path(dir);  // escolhe a versão do motor certa para este processador
+    const char *variants[] = {"android_armv8.6_1", "android_armv8.2_2", "android_armv8.2_1", "android_armv8.0_1"};
+    for (const char *v : variants) {
+        std::string path = std::string(dir) + "libggml-cpu-" + v + ".so";
+        if (ggml_backend_load(path.c_str())) { LOG("motor escolhido: %s", v); break; }
+    }
     env->ReleaseStringUTFChars(libDir, dir);
     if (ggml_backend_dev_count() == 0) { LOG("nenhum motor compatível"); return JNI_FALSE; }
     llama_backend_init();

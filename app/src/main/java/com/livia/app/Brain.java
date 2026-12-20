@@ -83,7 +83,7 @@ public final class Brain {
             }
             st.on("Acordando a Lívia...");
             int threads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 2));
-            if (!Llama.load(model.getAbsolutePath(), threads, c.getApplicationInfo().nativeLibraryDir)) throw new Exception("não consegui carregar o modelo");
+            if (!Llama.load(model.getAbsolutePath(), threads, c.getApplicationInfo().sourceDir + "!/lib/arm64-v8a/")) throw new Exception("não consegui carregar o modelo");
             loaded = true;
         }
     }

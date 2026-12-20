@@ -45,6 +45,13 @@ jobs:
           unzip -l app/build/outputs/apk/release/app-release.apk | grep '\.so'
           unzip -l app/build/outputs/apk/release/app-release.apk | grep -q 'libggml-cpu-android_armv8.0_1.so'
 
+      - name: Verificar se o Android aceita o APK
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify app/build/outputs/apk/release/app-release.apk
+          $BT/aapt2 dump badging app/build/outputs/apk/release/app-release.apk | head -3
+          $BT/zipalign -c -P 16 4 app/build/outputs/apk/release/app-release.apk && echo alinhado
+
       - run: cp app/build/outputs/apk/release/app-release.apk Livia.apk
 
       - name: Publicar o APK
