@@ -5,3 +5,5 @@ app/.cxx/
 local.properties
 app/src/main/cpp/llama.cpp/
 app/src/main/assets/model.gguf
+# Local secrets written by `elevenlabs onboard`
+/.env
